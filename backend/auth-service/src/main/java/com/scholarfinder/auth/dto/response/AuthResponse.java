@@ -32,5 +32,6 @@ public class AuthResponse {
         private Role role;
         private Boolean isVerified;
         private String profilePictureUrl;
+        private String institutionStatus;
     }
 }

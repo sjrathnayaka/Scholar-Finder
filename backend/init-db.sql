@@ -1283,7 +1283,13 @@ WHERE user_id = (SELECT id FROM auth.users WHERE email = 'eric@scholarfinder.lk'
 
 COMMIT;
 
--- Security controls (R1) - see migrations/2026-12-17-security-controls.sql
+-- Security controls (R1, R5) - see migrations/2026-12-17-security-controls.sql
 ALTER TABLE auth.users ADD COLUMN IF NOT EXISTS failed_login_attempts INTEGER DEFAULT 0;
 ALTER TABLE auth.users ADD COLUMN IF NOT EXISTS locked_until TIMESTAMP;
 ALTER TABLE auth.users ADD COLUMN IF NOT EXISTS reset_attempts INTEGER DEFAULT 0;
+ALTER TABLE auth.users ADD COLUMN IF NOT EXISTS institution_status VARCHAR(20);
+ALTER TABLE auth.users ADD COLUMN IF NOT EXISTS institution_reviewed_by BIGINT;
+ALTER TABLE auth.users ADD COLUMN IF NOT EXISTS institution_reviewed_at TIMESTAMP;
+ALTER TABLE auth.users ADD COLUMN IF NOT EXISTS institution_review_note VARCHAR(500);
+UPDATE auth.users SET institution_status = 'PENDING'
+ WHERE role = 'INSTITUTION' AND institution_status IS NULL;
