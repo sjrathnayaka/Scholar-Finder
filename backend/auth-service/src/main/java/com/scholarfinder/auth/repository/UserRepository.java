@@ -18,4 +18,8 @@ public interface UserRepository extends JpaRepository<User, Long> {
     Optional<User> findByVerificationToken(String token);
 
     Optional<User> findByResetPasswordToken(String token);
+
+    java.util.List<User> findByRoleAndInstitutionStatus(com.scholarfinder.auth.entity.Role role, String institutionStatus);
+
+    java.util.List<User> findByRole(com.scholarfinder.auth.entity.Role role);
 }
