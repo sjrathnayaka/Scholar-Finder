@@ -15,4 +15,6 @@ public interface StudentDocumentRepository extends JpaRepository<StudentDocument
     Optional<StudentDocument> findByStudentIdAndDocumentKey(Long studentId, String documentKey);
 
     void deleteByStudentIdAndDocumentKey(Long studentId, String documentKey);
+
+    long countByStudentId(Long studentId);
 }
