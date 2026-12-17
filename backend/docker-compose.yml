@@ -79,6 +79,8 @@ services:
     ports:
       - "8080:8080"
     environment:
+      - RATE_LIMIT_PER_MINUTE=${RATE_LIMIT_PER_MINUTE:-120}
+      - AUTH_RATE_LIMIT_PER_MINUTE=${AUTH_RATE_LIMIT_PER_MINUTE:-10}
       - EUREKA_CLIENT_SERVICEURL_DEFAULTZONE=http://eureka:eureka123@discovery-service:8761/eureka/
       - SPRING_PROFILES_ACTIVE=docker
     depends_on:

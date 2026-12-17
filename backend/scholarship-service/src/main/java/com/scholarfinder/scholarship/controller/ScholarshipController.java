@@ -31,6 +31,8 @@ public class ScholarshipController {
     private final AuthorizationService authorizationService;
     private final ScholarshipChangeService scholarshipChangeService;
 
+    private static final int MAX_PAGE_SIZE = 50;
+
     /**
      * Get matched scholarships for a student.
      * 
@@ -41,6 +43,10 @@ public class ScholarshipController {
     public ResponseEntity<ApiResponse<MatchResponse>> getMatches(@RequestBody MatchRequest request) {
         // R2: a student can only request their own matches
         authorizationService.requireSelfOrAdmin(request.getStudentUserId());
+        // R6: cap result size to limit scraping and expensive queries
+        if (request.getLimit() == null || request.getLimit() > MAX_PAGE_SIZE || request.getLimit() < 1) {
+            request.setLimit(MAX_PAGE_SIZE);
+        }
         log.info("Getting scholarship matches for student: {}", request.getStudentUserId());
         
         try {
