@@ -42,6 +42,8 @@ public class SecurityConfig {
                 .sessionCreationPolicy(SessionCreationPolicy.STATELESS)
                 )
                 .authorizeHttpRequests(auth -> auth
+                // R2 / ISP-02: admin functions inside the auth service
+                .requestMatchers("/api/auth/admin/**").hasRole("ADMIN")
                 // Public endpoints
                 .requestMatchers(
                         "/api/auth/**",
@@ -101,6 +103,7 @@ public class SecurityConfig {
 
     @Bean
     public PasswordEncoder passwordEncoder() {
-        return new BCryptPasswordEncoder();
+        // R1 / ISP-01: BCrypt with cost factor 12
+        return new BCryptPasswordEncoder(12);
     }
 }

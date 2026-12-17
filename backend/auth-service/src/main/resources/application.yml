@@ -44,8 +44,8 @@ eureka:
 
 # JWT Configuration
 jwt:
-  secret: your-256-bit-secret-key-here-make-it-long-and-secure-for-production-use-at-least-32-characters
-  expiration: 86400000  # 24 hours in milliseconds
+  secret: ${JWT_SECRET}  # never commit the key; supplied by the environment (R8)
+  expiration: ${JWT_EXPIRATION:900000}  # 15 minutes (R1 / ISP-01)
   refresh-expiration: 604800000  # 7 days in milliseconds
 
 app:

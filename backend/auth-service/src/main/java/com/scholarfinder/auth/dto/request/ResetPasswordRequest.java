@@ -17,10 +17,10 @@ public class ResetPasswordRequest {
     private String token;
 
     @NotBlank(message = "Password is required")
-    @Size(min = 8, message = "Password must be at least 8 characters long")
+    @Size(min = 10, max = 128, message = "Password must be between 10 and 128 characters long")
     private String password;
 
     @NotBlank(message = "Confirm password is required")
-    @Size(min = 8, message = "Confirm password must be at least 8 characters long")
+    @Size(min = 10, max = 128, message = "Confirm password must be between 10 and 128 characters long")
     private String confirmPassword;
 }

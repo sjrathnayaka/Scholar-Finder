@@ -37,7 +37,12 @@ public class AuthService {
 
     private static final int DEFAULT_REFRESH_TOKEN_DAYS = 7;
     private static final int REMEMBER_ME_REFRESH_TOKEN_DAYS = 30;
-    private static final int PASSWORD_RESET_TOKEN_MINUTES = 30;
+    private static final int PASSWORD_RESET_TOKEN_MINUTES = 15;
+    private static final int MAX_FAILED_LOGINS = 5;
+    private static final int LOCKOUT_MINUTES = 15;
+    private static final int MAX_RESET_ATTEMPTS = 5;
+    private static final String GENERIC_LOGIN_ERROR = "Invalid email or password";
+    private static final String INSTITUTION_PENDING = "PENDING";
     private static final int MAX_PROFILE_PICTURE_LENGTH = 1_500_000;
     private static final SecureRandom PASSWORD_RESET_CODE_RANDOM = new SecureRandom();
 
@@ -60,11 +65,20 @@ public class AuthService {
             throw new AuthException("Email is already registered");
         }
 
+        // R2 / ISP-02: roles are never chosen freely by the caller. Public sign-up can only
+        // create STUDENT or INSTITUTION accounts; admin accounts are created by an admin.
+        Role requestedRole = request.getRole() == null ? Role.STUDENT : request.getRole();
+        if (requestedRole == Role.ADMIN) {
+            throw new AuthException("Admin accounts cannot be created through public registration");
+        }
+
         // Create new user
         User user = User.builder()
                 .email(request.getEmail())
                 .password(passwordEncoder.encode(request.getPassword()))
-                .role(request.getRole())
+                .role(requestedRole)
+                // R5 / ISP-05: new institutions start as PENDING until an admin verifies them
+                .institutionStatus(requestedRole == Role.INSTITUTION ? INSTITUTION_PENDING : null)
                 .isActive(true)
                 .isVerified(false)
                 .verificationToken(UUID.randomUUID().toString())
@@ -74,7 +88,7 @@ public class AuthService {
         log.info("New user registered: {} with role: {}", user.getEmail(), user.getRole());
 
         // Generate tokens
-        String accessToken = jwtTokenProvider.generateToken(user.getEmail());
+        String accessToken = issueAccessToken(user);
         String refreshToken = createRefreshToken(user);
 
         return buildAuthResponse(user, accessToken, refreshToken);
@@ -90,122 +104,94 @@ public class AuthService {
             throw new AuthException("Only student accounts can use this registration flow");
         }
 
-        User user = userRepository.findByEmail(request.getEmail())
-                .map(existingUser -> {
-                    if (existingUser.getRole() != Role.STUDENT) {
-                        throw new AuthException("This email is already registered for another account type");
-                    }
-                    if (!existingUser.getIsActive()) {
-                        throw new AuthException("Account is deactivated. Please contact support.");
-                    }
-                    existingUser.setPassword(passwordEncoder.encode(request.getPassword()));
-                    existingUser.setIsVerified(true);
-                    existingUser.setResetPasswordToken(null);
-                    existingUser.setResetPasswordExpires(null);
-                    existingUser.setLastLogin(LocalDateTime.now());
-                    return existingUser;
-                })
-                .orElseGet(() -> User.builder()
-                        .email(request.getEmail())
-                        .password(passwordEncoder.encode(request.getPassword()))
-                        .role(Role.STUDENT)
-                        .isActive(true)
-                        .isVerified(false)
-                        .verificationToken(UUID.randomUUID().toString())
-                        .lastLogin(LocalDateTime.now())
-                        .build());
+        // R1 / ISP-01: an existing account is never taken over by re-registering.
+        // The owner must sign in or use the password reset flow instead.
+        if (userRepository.findByEmailIgnoreCase(request.getEmail().trim()).isPresent()) {
+            throw new AuthException("This email is already registered. Please sign in or reset your password.");
+        }
+
+        User user = User.builder()
+                .email(request.getEmail())
+                .password(passwordEncoder.encode(request.getPassword()))
+                .role(Role.STUDENT)
+                .isActive(true)
+                .isVerified(false)
+                .verificationToken(UUID.randomUUID().toString())
+                .lastLogin(LocalDateTime.now())
+                .build();
 
         user = userRepository.save(user);
 
-        String accessToken = jwtTokenProvider.generateToken(user.getEmail());
+        String accessToken = issueAccessToken(user);
         String refreshToken = createRefreshToken(user);
 
         log.info("Student account ready for email: {}", user.getEmail());
         return buildAuthResponse(user, accessToken, refreshToken);
     }
 
-    @Transactional
+    @Transactional(noRollbackFor = AuthException.class)
     public AuthResponse login(LoginRequest request) {
+        String email = request.getEmail().trim();
+        User existing = userRepository.findByEmailIgnoreCase(email).orElse(null);
+
+        // R1 / ISP-01: temporary lockout after repeated failures. The same generic message is
+        // returned for unknown accounts, wrong passwords and locked accounts (no enumeration).
+        if (existing != null && existing.getLockedUntil() != null
+                && LocalDateTime.now().isBefore(existing.getLockedUntil())) {
+            log.warn("SECURITY_AUDIT event=LOGIN_BLOCKED_LOCKED userId={}", existing.getId());
+            throw new AuthException(GENERIC_LOGIN_ERROR);
+        }
+
         try {
-            String email = request.getEmail().trim();
-            Authentication authentication = authenticationManager.authenticate(
-                    new UsernamePasswordAuthenticationToken(
-                            email,
-                            request.getPassword()
-                    )
-            );
-
-            User user = userRepository.findByEmailIgnoreCase(email)
-                    .orElseThrow(() -> new AuthException("User not found"));
-
-            // Check if user is active
-            if (!user.getIsActive()) {
-                throw new AuthException("Account is deactivated. Please contact support.");
-            }
-
-            // Update last login
-            user.setLastLogin(LocalDateTime.now());
-            userRepository.save(user);
-
-            // Generate tokens
-            String accessToken = jwtTokenProvider.generateToken(authentication);
-            String refreshToken = createRefreshToken(user, Boolean.TRUE.equals(request.getRememberMe()));
-
-            log.info("User logged in: {}", user.getEmail());
-
-            return buildAuthResponse(user, accessToken, refreshToken);
-
+            authenticationManager.authenticate(new UsernamePasswordAuthenticationToken(email, request.getPassword()));
         } catch (BadCredentialsException e) {
-            if (hasActivePasswordReset(request.getEmail())) {
-                throw new AuthException(
-                        "Password reset is not complete. Enter the reset code from your email and update your password before signing in."
-                );
-            }
-            throw new AuthException("Invalid email or password");
-        }
-    }
-
-    private boolean hasActivePasswordReset(String email) {
-        if (email == null || email.isBlank()) {
-            return false;
+            registerFailedLogin(existing);
+            throw new AuthException(GENERIC_LOGIN_ERROR);
         }
 
-        return userRepository.findByEmailIgnoreCase(email.trim())
-                .filter(user -> user.getResetPasswordToken() != null && !user.getResetPasswordToken().isBlank())
-                .filter(user -> user.getResetPasswordExpires() != null)
-                .filter(user -> LocalDateTime.now().isBefore(user.getResetPasswordExpires()))
-                .isPresent();
-    }
+        User user = existing != null ? existing : userRepository.findByEmailIgnoreCase(email)
+                .orElseThrow(() -> new AuthException(GENERIC_LOGIN_ERROR));
 
-    @Transactional
-    public AuthResponse recoverStudentAccount(StudentAccountRecoveryRequest request) {
-        if (!request.getPassword().equals(request.getConfirmPassword())) {
-            throw new AuthException("Passwords do not match");
-        }
-
-        User user = userRepository.findByEmail(request.getEmail())
-                .orElseThrow(() -> new AuthException("Student account not found"));
-
-        if (user.getRole() != Role.STUDENT) {
-            throw new AuthException("This email is already registered for another account type");
-        }
-
-        if (!user.getIsActive()) {
+        if (!Boolean.TRUE.equals(user.getIsActive())) {
             throw new AuthException("Account is deactivated. Please contact support.");
         }
 
-        user.setPassword(passwordEncoder.encode(request.getPassword()));
-        user.setIsVerified(true);
-        user.setResetPasswordToken(null);
-        user.setResetPasswordExpires(null);
+        user.setFailedLoginAttempts(0);
+        user.setLockedUntil(null);
         user.setLastLogin(LocalDateTime.now());
         userRepository.save(user);
 
-        String accessToken = jwtTokenProvider.generateToken(user.getEmail());
-        String refreshToken = createRefreshToken(user);
+        String accessToken = issueAccessToken(user);
+        String refreshToken = createRefreshToken(user, Boolean.TRUE.equals(request.getRememberMe()));
 
-        log.info("Student account recovered for email: {}", user.getEmail());
+        log.info("SECURITY_AUDIT event=LOGIN_SUCCESS userId={}", user.getId());
         return buildAuthResponse(user, accessToken, refreshToken);
+    }
+
+    private void registerFailedLogin(User user) {
+        if (user == null) {
+            log.warn("SECURITY_AUDIT event=LOGIN_FAILED userId=unknown");
+            return;
+        }
+        int attempts = (user.getFailedLoginAttempts() == null ? 0 : user.getFailedLoginAttempts()) + 1;
+        user.setFailedLoginAttempts(attempts);
+        if (attempts >= MAX_FAILED_LOGINS) {
+            user.setLockedUntil(LocalDateTime.now().plusMinutes(LOCKOUT_MINUTES));
+            user.setFailedLoginAttempts(0);
+            log.warn("SECURITY_AUDIT event=ACCOUNT_LOCKED userId={} minutes={}", user.getId(), LOCKOUT_MINUTES);
+        } else {
+            log.warn("SECURITY_AUDIT event=LOGIN_FAILED userId={} attempts={}", user.getId(), attempts);
+        }
+        userRepository.save(user);
+    }
+
+    /**
+     * R1 / ISP-01: the old flow set a new password using only an email address, which allowed
+     * anyone to take over a student account. Recovery must now go through the emailed reset code.
+     */
+    public AuthResponse recoverStudentAccount(StudentAccountRecoveryRequest request) {
+        log.warn("SECURITY_AUDIT event=RECOVERY_BLOCKED reason=email_only_recovery_disabled");
+        throw new AuthException("Account recovery now requires a reset code. Please use 'Forgot password'.");
     }
 
     @Transactional
@@ -218,7 +204,9 @@ public class AuthService {
                     String resetToken = generateResetCode();
                     LocalDateTime expiresAt = LocalDateTime.now().plusMinutes(PASSWORD_RESET_TOKEN_MINUTES);
 
-                    user.setResetPasswordToken(resetToken);
+                    // R1 / ISP-01: only a hash of the code is stored; it works once and expires in 15 minutes
+                    user.setResetPasswordToken(hashResetCode(resetToken));
+                    user.setResetAttempts(0);
                     user.setResetPasswordExpires(expiresAt);
                     userRepository.save(user);
 
@@ -239,7 +227,7 @@ public class AuthService {
     private String generateResetCode() {
         for (int attempt = 0; attempt < 10; attempt++) {
             String code = String.format(Locale.ROOT, "%06d", PASSWORD_RESET_CODE_RANDOM.nextInt(1_000_000));
-            if (userRepository.findByResetPasswordToken(code).isEmpty()) {
+            if (userRepository.findByResetPasswordToken(hashResetCode(code)).isEmpty()) {
                 return code;
             }
         }
@@ -253,8 +241,12 @@ public class AuthService {
             throw new AuthException("Passwords do not match");
         }
 
-        User user = userRepository.findByResetPasswordToken(request.getToken())
-                .orElseThrow(() -> new AuthException("Invalid or expired password reset code"));
+        String submittedCode = request.getToken() == null ? "" : request.getToken().trim();
+        User user = userRepository.findByResetPasswordToken(hashResetCode(submittedCode))
+                .orElseThrow(() -> {
+                    log.warn("SECURITY_AUDIT event=RESET_CODE_INVALID");
+                    return new AuthException("Invalid or expired password reset code");
+                });
 
         if (user.getResetPasswordExpires() == null ||
                 LocalDateTime.now().isAfter(user.getResetPasswordExpires())) {
@@ -272,6 +264,10 @@ public class AuthService {
         user.setIsVerified(true);
         user.setResetPasswordToken(null);
         user.setResetPasswordExpires(null);
+        user.setResetAttempts(0);
+        user.setFailedLoginAttempts(0);
+        user.setLockedUntil(null);
+        // all existing sessions are ended after a password reset
         refreshTokenRepository.deleteByUser(user);
         userRepository.save(user);
 
@@ -294,7 +290,11 @@ public class AuthService {
         refreshTokenRepository.delete(refreshToken);
 
         // Generate new tokens
-        String newAccessToken = jwtTokenProvider.generateToken(user.getEmail());
+        if (!Boolean.TRUE.equals(user.getIsActive())) {
+            refreshTokenRepository.deleteByUser(user);
+            throw new AuthException("Account is deactivated. Please contact support.");
+        }
+        String newAccessToken = issueAccessToken(user);
         boolean rememberMeSession = refreshToken.getExpiresAt()
                 .isAfter(LocalDateTime.now().plusDays(DEFAULT_REFRESH_TOKEN_DAYS));
         String newRefreshToken = createRefreshToken(user, rememberMeSession);
@@ -395,6 +395,69 @@ public class AuthService {
         return refreshToken.getToken();
     }
 
+    /**
+     * Access tokens carry the user id, role and (for institutions) verification status so that
+     * other services can authorise requests without trusting client-supplied ids (R2 / ISP-02).
+     */
+    private String issueAccessToken(User user) {
+        java.util.Map<String, Object> claims = new java.util.HashMap<>();
+        claims.put("uid", user.getId());
+        claims.put("role", user.getRole().name());
+        if (user.getRole() == Role.INSTITUTION) {
+            claims.put("instStatus", user.getInstitutionStatus() == null ? INSTITUTION_PENDING : user.getInstitutionStatus());
+        }
+        return jwtTokenProvider.generateToken(claims, user.getEmail());
+    }
+
+    private static String hashResetCode(String code) {
+        try {
+            java.security.MessageDigest digest = java.security.MessageDigest.getInstance("SHA-256");
+            byte[] hash = digest.digest(code.getBytes(java.nio.charset.StandardCharsets.UTF_8));
+            return java.util.HexFormat.of().formatHex(hash);
+        } catch (java.security.NoSuchAlgorithmException e) {
+            throw new IllegalStateException("SHA-256 not available", e);
+        }
+    }
+
+    // ---------- R5 / ISP-05: institution verification (admin only) ----------
+
+    public java.util.List<AuthResponse.UserDto> listInstitutions(String status) {
+        java.util.List<User> users = (status == null || status.isBlank())
+                ? userRepository.findByRole(Role.INSTITUTION)
+                : userRepository.findByRoleAndInstitutionStatus(Role.INSTITUTION, status.trim().toUpperCase(Locale.ROOT));
+        return users.stream().map(this::buildUserDto).toList();
+    }
+
+    @Transactional
+    public AuthResponse.UserDto updateInstitutionStatus(Long institutionUserId, String status, String note,
+                                                        String adminEmail) {
+        String newStatus = status == null ? "" : status.trim().toUpperCase(Locale.ROOT);
+        if (!java.util.Set.of("PENDING", "VERIFIED", "REJECTED", "SUSPENDED").contains(newStatus)) {
+            throw new AuthException("Status must be PENDING, VERIFIED, REJECTED or SUSPENDED");
+        }
+        if (note == null || note.isBlank()) {
+            throw new AuthException("A reason is required for every verification decision");
+        }
+        User admin = userRepository.findByEmailIgnoreCase(adminEmail)
+                .orElseThrow(() -> new AuthException("Admin not found"));
+        User institution = userRepository.findById(institutionUserId)
+                .filter(u -> u.getRole() == Role.INSTITUTION)
+                .orElseThrow(() -> new AuthException("Institution not found"));
+
+        String previous = institution.getInstitutionStatus();
+        institution.setInstitutionStatus(newStatus);
+        institution.setInstitutionReviewedBy(admin.getId());
+        institution.setInstitutionReviewedAt(LocalDateTime.now());
+        institution.setInstitutionReviewNote(note.trim().length() > 500 ? note.trim().substring(0, 500) : note.trim());
+        userRepository.save(institution);
+        // Existing sessions are ended so the new status takes effect immediately
+        refreshTokenRepository.deleteByUser(institution);
+
+        log.info("SECURITY_AUDIT event=INSTITUTION_STATUS_CHANGED institutionId={} from={} to={} adminId={}",
+                institution.getId(), previous, newStatus, admin.getId());
+        return buildUserDto(institution);
+    }
+
     private AuthResponse buildAuthResponse(User user, String accessToken, String refreshToken) {
         return AuthResponse.builder()
                 .accessToken(accessToken)
@@ -412,6 +475,7 @@ public class AuthService {
                 .role(user.getRole())
                 .isVerified(user.getIsVerified())
                 .profilePictureUrl(user.getProfilePictureUrl())
+                .institutionStatus(user.getInstitutionStatus())
                 .build();
     }
 }

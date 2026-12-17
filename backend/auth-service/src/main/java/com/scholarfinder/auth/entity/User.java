@@ -56,6 +56,32 @@ public class User {
     @Column(name = "profile_picture_url", columnDefinition = "TEXT")
     private String profilePictureUrl;
 
+    // R1 / ISP-01: failed sign-in tracking for throttling and temporary lockout
+    @Column(name = "failed_login_attempts")
+    @Builder.Default
+    private Integer failedLoginAttempts = 0;
+
+    @Column(name = "locked_until")
+    private LocalDateTime lockedUntil;
+
+    // R1 / ISP-01: wrong reset-code attempts
+    @Column(name = "reset_attempts")
+    @Builder.Default
+    private Integer resetAttempts = 0;
+
+    // R5 / ISP-05: institution verification state (PENDING, VERIFIED, REJECTED, SUSPENDED)
+    @Column(name = "institution_status", length = 20)
+    private String institutionStatus;
+
+    @Column(name = "institution_reviewed_by")
+    private Long institutionReviewedBy;
+
+    @Column(name = "institution_reviewed_at")
+    private LocalDateTime institutionReviewedAt;
+
+    @Column(name = "institution_review_note", length = 500)
+    private String institutionReviewNote;
+
     @CreationTimestamp
     @Column(name = "created_at", updatable = false)
     private LocalDateTime createdAt;

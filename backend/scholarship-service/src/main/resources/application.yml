@@ -58,3 +58,7 @@ logging:
   level:
     com.scholarfinder.scholarship: INFO
     org.hibernate.SQL: WARN
+
+# Shared JWT secret for validating access tokens (R2). Supplied via the JWT_SECRET environment variable.
+jwt:
+  secret: ${JWT_SECRET}

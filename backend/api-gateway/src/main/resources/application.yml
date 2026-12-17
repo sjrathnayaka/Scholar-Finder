@@ -19,6 +19,13 @@ spring:
           # Default filters for all routes
           default-filters:
             - DedupeResponseHeader=Access-Control-Allow-Origin Access-Control-Allow-Credentials, RETAIN_UNIQUE
+            # R3 / ISP-03: browser security headers on every API response
+            - AddResponseHeader=X-Content-Type-Options, nosniff
+            - AddResponseHeader=X-Frame-Options, DENY
+            - AddResponseHeader=Referrer-Policy, no-referrer
+            - AddResponseHeader=Content-Security-Policy, default-src 'none'; frame-ancestors 'none'
+            - AddResponseHeader=Strict-Transport-Security, max-age=31536000; includeSubDomains
+            - AddResponseHeader=Cache-Control, no-store
 
           # Global CORS configuration
           globalcors:

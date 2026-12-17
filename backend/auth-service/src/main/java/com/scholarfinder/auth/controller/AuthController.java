@@ -34,7 +34,7 @@ public class AuthController {
      */
     @PostMapping("/register")
     public ResponseEntity<ApiResponse<AuthResponse>> register(@Valid @RequestBody RegisterRequest request) {
-        log.info("Registration request for email: {} with role: {}", request.getEmail(), request.getRole());
+        log.info("Registration request received for role: {}", request.getRole());
         AuthResponse response = authService.register(request);
         return ResponseEntity
                 .status(HttpStatus.CREATED)
@@ -46,7 +46,7 @@ public class AuthController {
      */
     @PostMapping("/login")
     public ResponseEntity<ApiResponse<AuthResponse>> login(@Valid @RequestBody LoginRequest request) {
-        log.info("Login request for email: {}", request.getEmail());
+        log.info("Login request received");
         AuthResponse response = authService.login(request);
         return ResponseEntity.ok(ApiResponse.success("Login successful", response));
     }
@@ -54,7 +54,7 @@ public class AuthController {
     @PostMapping("/forgot-password")
     public ResponseEntity<ApiResponse<ForgotPasswordResponse>> forgotPassword(
             @Valid @RequestBody ForgotPasswordRequest request) {
-        log.info("Password reset request for email: {}", request.getEmail());
+        log.info("Password reset request received");
         ForgotPasswordResponse response = authService.forgotPassword(request);
         return ResponseEntity.ok(ApiResponse.success(
                 "If an active account exists for this email, a password reset code has been sent.",
@@ -98,6 +98,10 @@ public class AuthController {
      */
     @PostMapping("/logout")
     public ResponseEntity<ApiResponse<Void>> logout(@AuthenticationPrincipal UserDetails userDetails) {
+        if (userDetails == null) {
+            return ResponseEntity.status(HttpStatus.UNAUTHORIZED)
+                    .body(ApiResponse.error("Authentication is required"));
+        }
         authService.logout(userDetails.getUsername());
         return ResponseEntity.ok(ApiResponse.success("Logout successful", null));
     }

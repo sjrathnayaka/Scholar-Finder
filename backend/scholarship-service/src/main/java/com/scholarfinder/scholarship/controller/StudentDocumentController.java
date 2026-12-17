@@ -3,6 +3,9 @@ package com.scholarfinder.scholarship.controller;
 import com.scholarfinder.scholarship.dto.ApiResponse;
 import com.scholarfinder.scholarship.dto.StudentDocumentDto;
 import com.scholarfinder.scholarship.service.StudentDocumentService;
+import com.scholarfinder.scholarship.support.SafeErrors;
+import com.scholarfinder.scholarship.security.AuthorizationService;
+import com.scholarfinder.scholarship.security.SecurityAuditLogger;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.http.ResponseEntity;
@@ -23,17 +26,22 @@ import java.util.List;
 public class StudentDocumentController {
 
     private final StudentDocumentService studentDocumentService;
+    private final AuthorizationService authorizationService;
+    private final SecurityAuditLogger auditLogger;
 
     @GetMapping
     public ResponseEntity<ApiResponse<List<StudentDocumentDto>>> getDocuments(
             @PathVariable Long studentId) {
+        // R2 + R4: documents are released only to their owner (or an admin)
+        var user = authorizationService.requireSelfOrAdmin(studentId);
+        auditLogger.record("DOCUMENT_LIST", user, "GET", "/api/scholarships/students/" + studentId + "/documents", "allowed");
         try {
             List<StudentDocumentDto> documents = studentDocumentService.getDocuments(studentId);
             return ResponseEntity.ok(ApiResponse.success(documents, "Student documents retrieved"));
         } catch (Exception e) {
             log.error("Error retrieving student documents: {}", e.getMessage(), e);
             return ResponseEntity.badRequest()
-                .body(ApiResponse.error("Failed to retrieve student documents: " + e.getMessage()));
+                .body(ApiResponse.error("Failed to retrieve student documents. " + SafeErrors.message(e)));
         }
     }
 
@@ -42,6 +50,8 @@ public class StudentDocumentController {
             @PathVariable Long studentId,
             @PathVariable String documentKey,
             @RequestBody StudentDocumentDto request) {
+        var user = authorizationService.requireSelfOrAdmin(studentId);
+        auditLogger.record("DOCUMENT_UPLOAD", user, "PUT", "/api/scholarships/students/" + studentId + "/documents", "requested");
         try {
             StudentDocumentDto document = studentDocumentService.upsertDocument(
                 studentId,
@@ -52,7 +62,7 @@ public class StudentDocumentController {
         } catch (Exception e) {
             log.error("Error saving student document: {}", e.getMessage(), e);
             return ResponseEntity.badRequest()
-                .body(ApiResponse.error("Failed to save student document: " + e.getMessage()));
+                .body(ApiResponse.error("Failed to save student document. " + SafeErrors.message(e)));
         }
     }
 
@@ -60,13 +70,15 @@ public class StudentDocumentController {
     public ResponseEntity<ApiResponse<Void>> deleteDocument(
             @PathVariable Long studentId,
             @PathVariable String documentKey) {
+        var user = authorizationService.requireSelfOrAdmin(studentId);
+        auditLogger.record("DOCUMENT_DELETE", user, "DELETE", "/api/scholarships/students/" + studentId + "/documents", "requested");
         try {
             studentDocumentService.deleteDocument(studentId, documentKey);
             return ResponseEntity.ok(ApiResponse.success(null, "Student document removed"));
         } catch (Exception e) {
             log.error("Error removing student document: {}", e.getMessage(), e);
             return ResponseEntity.badRequest()
-                .body(ApiResponse.error("Failed to remove student document: " + e.getMessage()));
+                .body(ApiResponse.error("Failed to remove student document. " + SafeErrors.message(e)));
         }
     }
 }
