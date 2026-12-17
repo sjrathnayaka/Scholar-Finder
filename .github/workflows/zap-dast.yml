@@ -9,7 +9,7 @@ name: OWASP ZAP DAST
 on:
   workflow_dispatch:
   push:
-    branches: [main, master]
+    branches: [dev, main, master]
 
 permissions:
   contents: read
