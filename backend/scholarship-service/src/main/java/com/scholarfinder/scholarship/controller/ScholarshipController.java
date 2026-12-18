@@ -9,6 +9,8 @@ import com.scholarfinder.scholarship.support.SafeErrors;
 import com.scholarfinder.scholarship.security.AuthorizationService;
 import com.scholarfinder.scholarship.security.AuthUser;
 import com.scholarfinder.scholarship.service.ScholarshipChangeService;
+import com.scholarfinder.scholarship.support.TextSanitizer;
+import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.http.ResponseEntity;
@@ -16,6 +18,7 @@ import org.springframework.web.bind.annotation.*;
 
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 /**
  * REST controller for scholarship matching operations.
@@ -33,6 +36,9 @@ public class ScholarshipController {
 
     private static final int MAX_PAGE_SIZE = 50;
 
+    // R3 / ISP-03: only these sort orders are accepted; anything else is refused
+    private static final Set<String> ALLOWED_SORTS = Set.of("MATCH_DESC", "MATCH_ASC", "DEADLINE_ASC", "DEADLINE_DESC");
+
     /**
      * Get matched scholarships for a student.
      * 
@@ -40,9 +46,17 @@ public class ScholarshipController {
      * Body: MatchRequest
      */
     @PostMapping("/matches")
-    public ResponseEntity<ApiResponse<MatchResponse>> getMatches(@RequestBody MatchRequest request) {
+    public ResponseEntity<ApiResponse<MatchResponse>> getMatches(@Valid @RequestBody MatchRequest request) {
         // R2: a student can only request their own matches
         authorizationService.requireSelfOrAdmin(request.getStudentUserId());
+        // R3: the GET variant below builds this request itself, so the same rules are checked here too
+        if (request.getSortBy() != null && !ALLOWED_SORTS.contains(request.getSortBy())) {
+            return ResponseEntity.badRequest().body(ApiResponse.error("Unsupported sort order"));
+        }
+        Integer minMatch = request.getMinimumMatchPercentage();
+        if (minMatch != null && (minMatch < 0 || minMatch > 100)) {
+            return ResponseEntity.badRequest().body(ApiResponse.error("Minimum match must be between 0 and 100"));
+        }
         // R6: cap result size to limit scraping and expensive queries
         if (request.getLimit() == null || request.getLimit() > MAX_PAGE_SIZE || request.getLimit() < 1) {
             request.setLimit(MAX_PAGE_SIZE);
@@ -112,7 +126,7 @@ public class ScholarshipController {
     @PostMapping("/{scholarshipId}/apply")
     public ResponseEntity<ApiResponse<ApplicationResponse>> submitApplication(
             @PathVariable Long scholarshipId,
-            @RequestBody ApplicationSubmitRequest request) {
+            @Valid @RequestBody ApplicationSubmitRequest request) {
 
         // R2: only students apply, and always as themselves (the id in the body is ignored)
         AuthUser user = authorizationService.requireAuthenticated();
@@ -121,6 +135,11 @@ public class ScholarshipController {
         } else {
             request.setStudentId(user.id());
         }
+        // R3: free text that institutions will read is stored without HTML (stored XSS)
+        request.setFullName(TextSanitizer.plain(request.getFullName()));
+        request.setAchievements(TextSanitizer.plain(request.getAchievements()));
+        request.setQualificationSummary(TextSanitizer.plain(request.getQualificationSummary()));
+        request.setCoverLetter(TextSanitizer.plain(request.getCoverLetter()));
         log.info("Submitting application for scholarship {}", scholarshipId);
 
         try {
@@ -255,7 +274,7 @@ public class ScholarshipController {
     @PutMapping({"/admin/{id}", "/{id}"})
     public ResponseEntity<ApiResponse<Scholarship>> updateScholarship(
             @PathVariable Long id,
-            @RequestBody Scholarship updatedData) {
+            @Valid @RequestBody ScholarshipUpdateRequest updatedData) {
 
         AuthUser admin = authorizationService.requireAdmin();
         log.info("Updating scholarship: {}", id);

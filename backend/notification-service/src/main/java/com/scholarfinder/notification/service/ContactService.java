@@ -1,6 +1,7 @@
 package com.scholarfinder.notification.service;
 
 import com.scholarfinder.notification.dto.*;
+import com.scholarfinder.notification.support.TextSanitizer;
 import com.scholarfinder.notification.entity.ContactMessage;
 import com.scholarfinder.notification.repository.ContactMessageRepository;
 import jakarta.persistence.EntityNotFoundException;
@@ -40,12 +41,13 @@ public class ContactService {
         log.info("New contact form submission from: {}", request.getEmail());
 
         ContactMessage message = new ContactMessage();
-        message.setFirstName(request.getFirstName());
-        message.setLastName(request.getLastName());
+        // R3 / ISP-03: the message is stored without HTML, so it cannot run script in the admin inbox
+        message.setFirstName(TextSanitizer.plain(request.getFirstName()));
+        message.setLastName(TextSanitizer.plain(request.getLastName()));
         message.setEmail(request.getEmail());
         message.setPhone(request.getPhone());
-        message.setSubject(request.getSubject());
-        message.setMessage(request.getMessage());
+        message.setSubject(TextSanitizer.plain(request.getSubject()));
+        message.setMessage(TextSanitizer.plain(request.getMessage()));
         message.setCategory(request.getCategory() != null ? request.getCategory() : "GENERAL");
         message.setStatus("NEW");
         message.setPriority(determinePriority(request));

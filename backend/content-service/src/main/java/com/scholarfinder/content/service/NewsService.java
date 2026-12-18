@@ -1,5 +1,6 @@
 package com.scholarfinder.content.service;
 
+import com.scholarfinder.content.support.TextSanitizer;
 import com.scholarfinder.content.dto.CategoryDto;
 import com.scholarfinder.content.dto.NewsDto;
 import com.scholarfinder.content.dto.NewsRequest;
@@ -265,18 +266,19 @@ public class NewsService {
     // Helper methods
 
     private void mapRequestToEntity(NewsRequest request, News news) {
-        news.setTitle(request.getTitle());
-        news.setSummary(request.getSummary());
-        news.setContent(request.getContent());
-        news.setFeaturedImage(request.getFeaturedImage());
-        news.setImageCaption(request.getImageCaption());
-        news.setAuthorName(request.getAuthorName());
-        news.setSourceName(request.getSourceName());
-        news.setSourceUrl(request.getSourceUrl());
+        // R3 / ISP-03: news is shown as plain text, so HTML is removed and links must be http(s)
+        news.setTitle(TextSanitizer.plain(request.getTitle()));
+        news.setSummary(TextSanitizer.plain(request.getSummary()));
+        news.setContent(TextSanitizer.plain(request.getContent()));
+        news.setFeaturedImage(TextSanitizer.url(request.getFeaturedImage()));
+        news.setImageCaption(TextSanitizer.plain(request.getImageCaption()));
+        news.setAuthorName(TextSanitizer.plain(request.getAuthorName()));
+        news.setSourceName(TextSanitizer.plain(request.getSourceName()));
+        news.setSourceUrl(TextSanitizer.url(request.getSourceUrl()));
         news.setIsFeatured(Boolean.TRUE.equals(request.getIsFeatured()));
         news.setIsBreaking(Boolean.TRUE.equals(request.getIsBreaking()));
-        news.setMetaTitle(request.getMetaTitle());
-        news.setMetaDescription(request.getMetaDescription());
+        news.setMetaTitle(TextSanitizer.plain(request.getMetaTitle()));
+        news.setMetaDescription(TextSanitizer.plain(request.getMetaDescription()));
 
         // Set category
         Long categoryId = request.getCategoryId();

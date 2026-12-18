@@ -6,6 +6,7 @@ import com.scholarfinder.scholarship.service.StudentDocumentService;
 import com.scholarfinder.scholarship.support.SafeErrors;
 import com.scholarfinder.scholarship.security.AuthorizationService;
 import com.scholarfinder.scholarship.security.SecurityAuditLogger;
+import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.http.ResponseEntity;
@@ -49,7 +50,7 @@ public class StudentDocumentController {
     public ResponseEntity<ApiResponse<StudentDocumentDto>> upsertDocument(
             @PathVariable Long studentId,
             @PathVariable String documentKey,
-            @RequestBody StudentDocumentDto request) {
+            @Valid @RequestBody StudentDocumentDto request) {
         var user = authorizationService.requireSelfOrAdmin(studentId);
         auditLogger.record("DOCUMENT_UPLOAD", user, "PUT", "/api/scholarships/students/" + studentId + "/documents", "requested");
         try {

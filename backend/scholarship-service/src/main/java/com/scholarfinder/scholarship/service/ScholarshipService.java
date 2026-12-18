@@ -6,6 +6,7 @@ import com.scholarfinder.scholarship.entity.Scholarship;
 import com.scholarfinder.scholarship.entity.StudentProfile;
 import com.scholarfinder.scholarship.repository.ScholarshipRepository;
 import com.scholarfinder.scholarship.repository.StudentProfileRepository;
+import com.scholarfinder.scholarship.support.TextSanitizer;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
@@ -310,53 +311,56 @@ public class ScholarshipService {
      * Update an existing scholarship and notify the institution.
      */
     @Transactional
-    public Scholarship updateScholarship(Long id, Scholarship updatedData) {
+    public Scholarship updateScholarship(Long id, ScholarshipUpdateRequest updatedData) {
         Long scholarshipId = requireId(id, "Scholarship");
         Scholarship existing = scholarshipRepository.findById(scholarshipId)
             .orElseThrow(() -> new RuntimeException("Scholarship not found with id: " + scholarshipId));
 
-        // Update fields
-        if (updatedData.getTitle() != null) existing.setTitle(updatedData.getTitle());
-        if (updatedData.getDescription() != null) existing.setDescription(updatedData.getDescription());
+        // R3 / ISP-03: only the allow-listed fields of ScholarshipUpdateRequest can change.
+        // Free text is stored without HTML and links must be http(s).
+        if (updatedData.getTitle() != null) existing.setTitle(TextSanitizer.plain(updatedData.getTitle()));
+        if (updatedData.getDescription() != null) existing.setDescription(TextSanitizer.plain(updatedData.getDescription()));
         if (updatedData.getScholarshipType() != null) existing.setScholarshipType(updatedData.getScholarshipType());
         if (updatedData.getCoveragePercentage() != null) existing.setCoveragePercentage(updatedData.getCoveragePercentage());
         if (updatedData.getAmount() != null) existing.setAmount(updatedData.getAmount());
-        if (updatedData.getCurrency() != null) existing.setCurrency(updatedData.getCurrency());
-        if (updatedData.getEligibleCountries() != null) existing.setEligibleCountries(updatedData.getEligibleCountries());
-        if (updatedData.getEligibleFields() != null) existing.setEligibleFields(updatedData.getEligibleFields());
-        if (updatedData.getEligibleLevels() != null) existing.setEligibleLevels(updatedData.getEligibleLevels());
+        if (updatedData.getCurrency() != null) existing.setCurrency(updatedData.getCurrency().toUpperCase(Locale.ROOT));
+        if (updatedData.getEligibleCountries() != null) existing.setEligibleCountries(TextSanitizer.plain(updatedData.getEligibleCountries()));
+        if (updatedData.getEligibleFields() != null) existing.setEligibleFields(TextSanitizer.plain(updatedData.getEligibleFields()));
+        if (updatedData.getEligibleLevels() != null) existing.setEligibleLevels(TextSanitizer.plain(updatedData.getEligibleLevels()));
         if (updatedData.getMinGpa() != null) existing.setMinGpa(updatedData.getMinGpa());
         if (updatedData.getMinAge() != null) existing.setMinAge(updatedData.getMinAge());
         if (updatedData.getMaxAge() != null) existing.setMaxAge(updatedData.getMaxAge());
-        if (updatedData.getRequiredEnglishTest() != null) existing.setRequiredEnglishTest(updatedData.getRequiredEnglishTest());
+        if (updatedData.getRequiredEnglishTest() != null) existing.setRequiredEnglishTest(TextSanitizer.plain(updatedData.getRequiredEnglishTest()));
         if (updatedData.getMinEnglishScore() != null) existing.setMinEnglishScore(updatedData.getMinEnglishScore());
         if (updatedData.getMinAlPasses() != null) existing.setMinAlPasses(updatedData.getMinAlPasses());
-        if (updatedData.getRequiredAlStream() != null) existing.setRequiredAlStream(updatedData.getRequiredAlStream());
+        if (updatedData.getRequiredAlStream() != null) existing.setRequiredAlStream(TextSanitizer.plain(updatedData.getRequiredAlStream()));
         if (updatedData.getMinZScore() != null) existing.setMinZScore(updatedData.getMinZScore());
         if (updatedData.getApplicationDeadline() != null) existing.setApplicationDeadline(updatedData.getApplicationDeadline());
         if (updatedData.getStartDate() != null) existing.setStartDate(updatedData.getStartDate());
         if (updatedData.getEndDate() != null) existing.setEndDate(updatedData.getEndDate());
         if (updatedData.getDurationMonths() != null) existing.setDurationMonths(updatedData.getDurationMonths());
-        if (updatedData.getApplicationUrl() != null) existing.setApplicationUrl(updatedData.getApplicationUrl());
-        if (updatedData.getContactEmail() != null) existing.setContactEmail(updatedData.getContactEmail());
-        if (updatedData.getContactPhone() != null) existing.setContactPhone(updatedData.getContactPhone());
-        if (updatedData.getWebsiteUrl() != null) existing.setWebsiteUrl(updatedData.getWebsiteUrl());
-        if (updatedData.getImageUrl() != null) existing.setImageUrl(updatedData.getImageUrl());
+        if (updatedData.getApplicationUrl() != null) existing.setApplicationUrl(TextSanitizer.url(updatedData.getApplicationUrl()));
+        if (updatedData.getContactEmail() != null) existing.setContactEmail(updatedData.getContactEmail().trim());
+        if (updatedData.getContactPhone() != null) existing.setContactPhone(updatedData.getContactPhone().trim());
+        if (updatedData.getWebsiteUrl() != null) existing.setWebsiteUrl(TextSanitizer.url(updatedData.getWebsiteUrl()));
+        if (updatedData.getImageUrl() != null) existing.setImageUrl(TextSanitizer.url(updatedData.getImageUrl()));
         if (updatedData.getStatus() != null) existing.setStatus(updatedData.getStatus());
         if (updatedData.getIsFeatured() != null) existing.setIsFeatured(updatedData.getIsFeatured());
-        if (updatedData.getProviderName() != null) existing.setProviderName(updatedData.getProviderName());
-        if (updatedData.getRequiredDocuments() != null) existing.setRequiredDocuments(updatedData.getRequiredDocuments());
-        if (updatedData.getAdditionalRequirements() != null) existing.setAdditionalRequirements(updatedData.getAdditionalRequirements());
-        if (updatedData.getBenefits() != null) existing.setBenefits(updatedData.getBenefits());
-        if (updatedData.getSelectionCriteria() != null) existing.setSelectionCriteria(updatedData.getSelectionCriteria());
-        if (updatedData.getApplicationSteps() != null) existing.setApplicationSteps(updatedData.getApplicationSteps());
+        if (updatedData.getProviderName() != null) existing.setProviderName(TextSanitizer.plain(updatedData.getProviderName()));
+        if (updatedData.getRequiredDocuments() != null) existing.setRequiredDocuments(TextSanitizer.plain(updatedData.getRequiredDocuments()));
+        if (updatedData.getAdditionalRequirements() != null) existing.setAdditionalRequirements(TextSanitizer.plain(updatedData.getAdditionalRequirements()));
+        if (updatedData.getBenefits() != null) existing.setBenefits(TextSanitizer.plain(updatedData.getBenefits()));
+        if (updatedData.getSelectionCriteria() != null) existing.setSelectionCriteria(TextSanitizer.plain(updatedData.getSelectionCriteria()));
+        if (updatedData.getApplicationSteps() != null) existing.setApplicationSteps(TextSanitizer.plain(updatedData.getApplicationSteps()));
         if (updatedData.getRequiresFinancialNeed() != null) existing.setRequiresFinancialNeed(updatedData.getRequiresFinancialNeed());
-        if (updatedData.getMaxHouseholdIncome() != null) existing.setMaxHouseholdIncome(updatedData.getMaxHouseholdIncome());
+        if (updatedData.getMaxHouseholdIncome() != null) existing.setMaxHouseholdIncome(TextSanitizer.plain(updatedData.getMaxHouseholdIncome()));
         if (updatedData.getSportsAchievementRequired() != null) existing.setSportsAchievementRequired(updatedData.getSportsAchievementRequired());
         if (updatedData.getLeadershipRequired() != null) existing.setLeadershipRequired(updatedData.getLeadershipRequired());
         if (updatedData.getFirstGenerationPriority() != null) existing.setFirstGenerationPriority(updatedData.getFirstGenerationPriority());
         if (updatedData.getDisabilityFriendly() != null) existing.setDisabilityFriendly(updatedData.getDisabilityFriendly());
         if (updatedData.getReturnToHomeRequired() != null) existing.setReturnToHomeRequired(updatedData.getReturnToHomeRequired());
+
+        checkEligibilityRules(existing);
 
         Scholarship saved = scholarshipRepository.save(existing);
 
@@ -364,6 +368,33 @@ public class ScholarshipService {
         sendInstitutionAlert(saved, "updated");
 
         return saved;
+    }
+
+    /**
+     * R3 / ISP-03: rules that involve more than one field, checked on the final values
+     * before anything is saved.
+     */
+    private void checkEligibilityRules(Scholarship s) {
+        if (s.getMinAge() != null && s.getMaxAge() != null && s.getMinAge() > s.getMaxAge()) {
+            throw new IllegalArgumentException("Minimum age cannot be greater than maximum age");
+        }
+        if (s.getStartDate() != null && s.getEndDate() != null && s.getStartDate().isAfter(s.getEndDate())) {
+            throw new IllegalArgumentException("Start date must be before the end date");
+        }
+        for (String[] list : List.of(
+                nullSafe(s.getEligibleCountries()), nullSafe(s.getEligibleFields()), nullSafe(s.getEligibleLevels()),
+                nullSafe(s.getRequiredDocuments()), nullSafe(s.getBenefits()), nullSafe(s.getSelectionCriteria()),
+                nullSafe(s.getApplicationSteps()))) {
+            for (String item : list) {
+                if (item != null && item.length() > 300) {
+                    throw new IllegalArgumentException("Each list item must be 300 characters or fewer");
+                }
+            }
+        }
+    }
+
+    private static String[] nullSafe(String[] values) {
+        return values == null ? new String[0] : values;
     }
 
     /**

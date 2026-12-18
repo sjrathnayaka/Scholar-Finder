@@ -7,6 +7,7 @@ import com.scholarfinder.scholarship.dto.StudentProfileResponse;
 import com.scholarfinder.scholarship.service.StudentProfileService;
 import com.scholarfinder.scholarship.support.SafeErrors;
 import com.scholarfinder.scholarship.security.AuthorizationService;
+import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.http.ResponseEntity;
@@ -31,7 +32,7 @@ public class StudentProfileController {
      */
     @PostMapping
     public ResponseEntity<ApiResponse<StudentProfileResponse>> upsertProfile(
-            @RequestBody StudentProfileRequest request) {
+            @Valid @RequestBody StudentProfileRequest request) {
         // R2: a student can only create or update their own profile
         authorizationService.requireSelfOrAdmin(request.getUserId());
         try {
@@ -79,7 +80,7 @@ public class StudentProfileController {
     @PutMapping("/{userId}/profile-picture")
     public ResponseEntity<ApiResponse<StudentProfileResponse>> updateProfilePicture(
             @PathVariable Long userId,
-            @RequestBody ProfilePictureRequest request) {
+            @Valid @RequestBody ProfilePictureRequest request) {
         authorizationService.requireSelfOrAdmin(userId);
         try {
             StudentProfileResponse response = studentProfileService.updateProfilePicture(
