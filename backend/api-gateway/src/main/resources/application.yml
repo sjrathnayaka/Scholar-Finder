@@ -26,18 +26,17 @@ spring:
             - AddResponseHeader=Content-Security-Policy, default-src 'none'; frame-ancestors 'none'
             - AddResponseHeader=Strict-Transport-Security, max-age=31536000; includeSubDomains
             - AddResponseHeader=Cache-Control, no-store
+            # R3 / ISP-03: refuse oversized request bodies (room for a 5 MB document sent as base64)
+            - name: RequestSize
+              args:
+                maxSize: 8MB
 
           # Global CORS configuration
           globalcors:
             corsConfigurations:
               "[/**]":
-                allowedOrigins:
-                  - "http://localhost:5173"
-                  - "http://localhost:3000"
-                  - "http://localhost:3001"
-                  - "http://127.0.0.1:5173"
-                  - "http://127.0.0.1:3000"
-                  - "http://127.0.0.1:3001"
+                # R3 / ISP-03: allow-list comes from CORS_ALLOWED_ORIGINS (comma separated)
+                allowedOrigins: "${CORS_ALLOWED_ORIGINS:http://localhost:5173,http://127.0.0.1:5173}"
                 allowedMethods:
                   - GET
                   - POST
@@ -46,7 +45,9 @@ spring:
                   - PATCH
                   - OPTIONS
                 allowedHeaders:
-                  - "*"
+                  - Authorization
+                  - Content-Type
+                  - X-Requested-With
                 allowCredentials: true
                 maxAge: 3600
 
