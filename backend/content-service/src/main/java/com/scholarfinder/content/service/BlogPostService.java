@@ -1,5 +1,6 @@
 package com.scholarfinder.content.service;
 
+import com.scholarfinder.content.support.TextSanitizer;
 import com.scholarfinder.content.dto.BlogPostDto;
 import com.scholarfinder.content.dto.BlogPostRequest;
 import com.scholarfinder.content.dto.CategoryDto;
@@ -294,20 +295,21 @@ public class BlogPostService {
     // Helper methods
 
     private void mapRequestToEntity(BlogPostRequest request, BlogPost blogPost) {
-        blogPost.setTitle(request.getTitle());
-        blogPost.setExcerpt(request.getExcerpt());
-        blogPost.setContent(request.getContent());
-        blogPost.setFeaturedImage(request.getFeaturedImage());
-        blogPost.setImageAlt(request.getImageAlt());
-        blogPost.setAuthorName(request.getAuthorName());
-        blogPost.setAuthorBio(request.getAuthorBio());
-        blogPost.setAuthorAvatar(request.getAuthorAvatar());
+        // R3 / ISP-03: posts are shown as plain text, so HTML is removed and links must be http(s)
+        blogPost.setTitle(TextSanitizer.plain(request.getTitle()));
+        blogPost.setExcerpt(TextSanitizer.plain(request.getExcerpt()));
+        blogPost.setContent(TextSanitizer.plain(request.getContent()));
+        blogPost.setFeaturedImage(TextSanitizer.url(request.getFeaturedImage()));
+        blogPost.setImageAlt(TextSanitizer.plain(request.getImageAlt()));
+        blogPost.setAuthorName(TextSanitizer.plain(request.getAuthorName()));
+        blogPost.setAuthorBio(TextSanitizer.plain(request.getAuthorBio()));
+        blogPost.setAuthorAvatar(TextSanitizer.url(request.getAuthorAvatar()));
         blogPost.setIsFeatured(Boolean.TRUE.equals(request.getIsFeatured()));
         blogPost.setAllowComments(request.getAllowComments() == null ? Boolean.TRUE : request.getAllowComments());
         blogPost.setReadingTime(calculateReadingTime(request.getContent()));
-        blogPost.setMetaTitle(request.getMetaTitle());
-        blogPost.setMetaDescription(request.getMetaDescription());
-        blogPost.setMetaKeywords(request.getMetaKeywords());
+        blogPost.setMetaTitle(TextSanitizer.plain(request.getMetaTitle()));
+        blogPost.setMetaDescription(TextSanitizer.plain(request.getMetaDescription()));
+        blogPost.setMetaKeywords(TextSanitizer.plain(request.getMetaKeywords()));
         if (request.getRelatedScholarshipIds() != null) {
             blogPost.setRelatedScholarshipIds(request.getRelatedScholarshipIds().toArray(new Long[0]));
         }

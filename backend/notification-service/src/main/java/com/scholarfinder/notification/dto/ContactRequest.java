@@ -2,6 +2,7 @@ package com.scholarfinder.notification.dto;
 
 import jakarta.validation.constraints.Email;
 import jakarta.validation.constraints.NotBlank;
+import jakarta.validation.constraints.Pattern;
 import jakarta.validation.constraints.Size;
 
 /**
@@ -22,6 +23,7 @@ public class ContactRequest {
     private String email;
 
     @Size(max = 20, message = "Phone number must be less than 20 characters")
+    @Pattern(regexp = "^$|^[0-9+()\\-\\s]{7,20}$", message = "Phone number is not valid")
     private String phone;
 
     @NotBlank(message = "Subject is required")
@@ -32,6 +34,8 @@ public class ContactRequest {
     @Size(min = 10, max = 5000, message = "Message must be between 10 and 5000 characters")
     private String message;
 
+    // R3 / ISP-03: only the known categories are accepted
+    @Pattern(regexp = "^(GENERAL|SCHOLARSHIP|TECHNICAL|FEEDBACK|COMPLAINT)$", message = "Unknown category")
     private String category; // Optional: GENERAL, SCHOLARSHIP, TECHNICAL, FEEDBACK, COMPLAINT
 
     // Getters and Setters

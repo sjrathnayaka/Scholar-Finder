@@ -1,5 +1,6 @@
 package com.scholarfinder.content.service;
 
+import com.scholarfinder.content.support.TextSanitizer;
 import com.scholarfinder.content.dto.TestimonialDto;
 import com.scholarfinder.content.dto.TestimonialRequest;
 import com.scholarfinder.content.dto.TestimonialReviewRequest;
@@ -52,13 +53,14 @@ public class TestimonialService {
     public TestimonialDto submitStory(TestimonialRequest request) {
         LocalDateTime now = LocalDateTime.now();
         Testimonial testimonial = new Testimonial();
-        testimonial.setScholarName(trimToNull(request.getScholarName()));
+        // R3 / ISP-03: public submissions are stored without HTML (stored XSS)
+        testimonial.setScholarName(trimToNull(TextSanitizer.plain(request.getScholarName())));
         testimonial.setSubmitterEmail(trimToNull(request.getSubmitterEmail()));
-        testimonial.setScholarshipName(trimToNull(request.getScholarshipName()));
+        testimonial.setScholarshipName(trimToNull(TextSanitizer.plain(request.getScholarshipName())));
         testimonial.setYearCompleted(request.getYearCompleted());
-        testimonial.setFieldOfStudy(trimToNull(request.getFieldOfStudy()));
-        testimonial.setUniversity(trimToNull(request.getUniversity()));
-        testimonial.setTestimonialText(trimToNull(request.getTestimonialText()));
+        testimonial.setFieldOfStudy(trimToNull(TextSanitizer.plain(request.getFieldOfStudy())));
+        testimonial.setUniversity(trimToNull(TextSanitizer.plain(request.getUniversity())));
+        testimonial.setTestimonialText(trimToNull(TextSanitizer.plain(request.getTestimonialText())));
         testimonial.setRating(request.getRating() != null ? request.getRating() : 5);
         testimonial.setIsAnonymous(Boolean.TRUE.equals(request.getIsAnonymous()));
         testimonial.setIsFeatured(false);
