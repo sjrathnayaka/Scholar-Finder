@@ -1,0 +1,103 @@
+# Secure coding: dynamic application security testing (DAST) with OWASP ZAP.
+# Starts the whole Scholar-Finder stack with Docker Compose, then runs
+#  1) a ZAP baseline (passive) scan of the React frontend, and
+#  2) a ZAP API (active) scan of the API gateway using security/zap/scholar-finder-api.yaml.
+# Reports are uploaded as the "zap-reports" artifact. Findings do not fail the build:
+# they are handled through the action plan.
+name: OWASP ZAP DAST
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [dev, main, master]
+
+permissions:
+  contents: read
+
+jobs:
+  zap:
+    name: Run app and scan with ZAP
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - name: Check out code
+        uses: actions/checkout@v4
+
+      - name: Prepare host for Elasticsearch
+        run: sudo sysctl -w vm.max_map_count=262144
+
+      - name: Create a throwaway secrets file
+        run: |
+          {
+            echo "JWT_SECRET=$(openssl rand -base64 64 | tr -d '\n')"
+            # The scanner sends thousands of requests; raise the limit so the scan can finish.
+            echo "RATE_LIMIT_PER_MINUTE=100000"
+            echo "AUTH_RATE_LIMIT_PER_MINUTE=100000"
+          } > backend/.env
+
+      - name: Build and start the backend
+        working-directory: backend
+        run: docker compose up -d --build
+
+      - name: Wait for the API gateway and services
+        run: |
+          for i in $(seq 1 120); do
+            code=$(curl -s -o /dev/null -w '%{http_code}' http://localhost:8080/api/scholarships || true)
+            auth=$(curl -s -o /dev/null -w '%{http_code}' http://localhost:8081/api/auth/health || true)
+            echo "gateway=$code auth=$auth"
+            if [ "$code" = "200" ] && [ "$auth" = "200" ]; then exit 0; fi
+            sleep 10
+          done
+          docker compose -f backend/docker-compose.yml ps
+          docker compose -f backend/docker-compose.yml logs --tail=80
+          exit 1
+
+      - name: Build and serve the frontend
+        working-directory: frontend
+        env:
+          VITE_API_URL: http://localhost:8080/api
+        run: |
+          npm ci
+          npx vite build
+          nohup npx vite preview --host 0.0.0.0 --port 4173 > /tmp/preview.log 2>&1 &
+          for i in $(seq 1 30); do curl -s -o /dev/null http://localhost:4173 && exit 0; sleep 2; done
+          cat /tmp/preview.log; exit 1
+
+      - name: ZAP baseline scan (frontend)
+        run: |
+          mkdir -p zap && cp security/zap/scholar-finder-api.yaml zap/ && chmod -R 777 zap
+          docker run --rm --network host -v "$PWD/zap:/zap/wrk:rw" ghcr.io/zaproxy/zaproxy:stable \
+            zap-baseline.py -t http://localhost:4173 -m 3 -I \
+            -r zap-frontend-baseline.html -J zap-frontend-baseline.json -w zap-frontend-baseline.md || true
+
+      - name: ZAP API scan (API gateway)
+        run: |
+          docker run --rm --network host -v "$PWD/zap:/zap/wrk:rw" ghcr.io/zaproxy/zaproxy:stable \
+            zap-api-scan.py -t /zap/wrk/scholar-finder-api.yaml -f openapi -I \
+            -r zap-api-scan.html -J zap-api-scan.json -w zap-api-scan.md || true
+
+      - name: Add summary to the job page
+        if: always()
+        run: |
+          for f in zap/zap-frontend-baseline.md zap/zap-api-scan.md; do
+            if [ -f "$f" ]; then echo "## $(basename "$f" .md)" >> "$GITHUB_STEP_SUMMARY"; head -c 60000 "$f" >> "$GITHUB_STEP_SUMMARY"; fi
+          done
+
+      - name: Collect service logs
+        if: always()
+        run: docker compose -f backend/docker-compose.yml logs --no-color > zap/service-logs.txt 2>&1 || true
+
+      - name: Upload ZAP reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: zap-reports
+          path: |
+            zap/*.html
+            zap/*.json
+            zap/*.md
+            zap/service-logs.txt
+
+      - name: Stop the stack
+        if: always()
+        run: docker compose -f backend/docker-compose.yml down -v

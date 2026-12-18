@@ -1,0 +1,150 @@
+openapi: 3.0.3
+info:
+  title: Scholar-Finder API (DAST target)
+  version: "1.0"
+  description: Main endpoints exposed through the API gateway, used by OWASP ZAP for the API scan.
+servers:
+  - url: http://localhost:8080
+paths:
+  /api/auth/register:
+    post:
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                email: { type: string, example: zap.student@example.com }
+                password: { type: string, example: ZapStudent#2026 }
+                confirmPassword: { type: string, example: ZapStudent#2026 }
+                role: { type: string, example: STUDENT }
+      responses: { "201": { description: created } }
+  /api/auth/login:
+    post:
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                email: { type: string, example: zap.student@example.com }
+                password: { type: string, example: ZapStudent#2026 }
+      responses: { "200": { description: ok } }
+  /api/auth/forgot-password:
+    post:
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                email: { type: string, example: zap.student@example.com }
+      responses: { "200": { description: ok } }
+  /api/auth/reset-password:
+    post:
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                token: { type: string, example: "123456" }
+                password: { type: string, example: ZapStudent#2027 }
+                confirmPassword: { type: string, example: ZapStudent#2027 }
+      responses: { "200": { description: ok } }
+  /api/auth/students/recover-account:
+    post:
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                email: { type: string, example: zap.student@example.com }
+                password: { type: string, example: ZapStudent#2028 }
+                confirmPassword: { type: string, example: ZapStudent#2028 }
+      responses: { "200": { description: ok } }
+  /api/auth/me:
+    get:
+      responses: { "200": { description: ok } }
+  /api/scholarships:
+    get:
+      responses: { "200": { description: ok } }
+  /api/scholarships/featured:
+    get:
+      responses: { "200": { description: ok } }
+  /api/scholarships/{id}:
+    get:
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: integer, example: 1 } }
+      responses: { "200": { description: ok } }
+  /api/scholarships/matches/{studentUserId}:
+    get:
+      parameters:
+        - { name: studentUserId, in: path, required: true, schema: { type: integer, example: 2 } }
+        - { name: limit, in: query, schema: { type: integer, example: 10 } }
+        - { name: sortBy, in: query, schema: { type: string, example: MATCH_DESC } }
+      responses: { "200": { description: ok } }
+  /api/scholarships/students/{userId}:
+    get:
+      parameters:
+        - { name: userId, in: path, required: true, schema: { type: integer, example: 2 } }
+      responses: { "200": { description: ok } }
+  /api/scholarships/students/{studentId}/documents:
+    get:
+      parameters:
+        - { name: studentId, in: path, required: true, schema: { type: integer, example: 2 } }
+      responses: { "200": { description: ok } }
+  /api/scholarships/students/{studentId}/applications:
+    get:
+      parameters:
+        - { name: studentId, in: path, required: true, schema: { type: integer, example: 2 } }
+      responses: { "200": { description: ok } }
+  /api/scholarships/institutions/by-user/{userId}/applications:
+    get:
+      parameters:
+        - { name: userId, in: path, required: true, schema: { type: integer, example: 3 } }
+      responses: { "200": { description: ok } }
+  /api/scholarships/admin/all:
+    get:
+      responses: { "200": { description: ok } }
+  /api/scholarships/students/admin/all:
+    get:
+      responses: { "200": { description: ok } }
+  /api/news:
+    get:
+      responses: { "200": { description: ok } }
+  /api/news/search:
+    get:
+      parameters:
+        - { name: query, in: query, schema: { type: string, example: scholarship } }
+      responses: { "200": { description: ok } }
+  /api/blogs:
+    get:
+      responses: { "200": { description: ok } }
+  /api/blogs/search:
+    get:
+      parameters:
+        - { name: query, in: query, schema: { type: string, example: study } }
+      responses: { "200": { description: ok } }
+  /api/testimonials:
+    get:
+      responses: { "200": { description: ok } }
+  /api/testimonials/admin:
+    get:
+      responses: { "200": { description: ok } }
+  /api/contact:
+    get:
+      responses: { "200": { description: ok } }
+    post:
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                name: { type: string, example: ZAP Tester }
+                email: { type: string, example: zap@example.com }
+                subject: { type: string, example: Test }
+                message: { type: string, example: Hello from the DAST scan }
+      responses: { "200": { description: ok } }

@@ -1,0 +1,128 @@
+# Secure coding: static analysis with SonarQube on every push and pull request.
+# A disposable SonarQube Community server runs inside the job, so no external account
+# or secret is needed. Results are exported as a report artifact and shown in the job summary.
+name: SonarQube code analysis
+
+on:
+  push:
+    branches: [dev, main, master]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  sonarqube:
+    name: Build and analyse
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    services:
+      sonarqube:
+        image: sonarqube:community
+        ports:
+          - 9000:9000
+    env:
+      SONAR_HOST_URL: http://localhost:9000
+    steps:
+      - name: Check out code
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Set up Java 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+          cache: maven
+
+      - name: Set up Node 20
+        uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+
+      - name: Wait for SonarQube to start
+        run: |
+          for i in $(seq 1 90); do
+            status=$(curl -s "$SONAR_HOST_URL/api/system/status" | jq -r '.status' 2>/dev/null || true)
+            echo "SonarQube status: $status"
+            if [ "$status" = "UP" ]; then exit 0; fi
+            sleep 5
+          done
+          echo "SonarQube did not start in time" && exit 1
+
+      - name: Create an analysis token
+        run: |
+          NEW_PASS="Ci-$(openssl rand -hex 12)-Aa1!"
+          curl -s -f -u admin:admin -X POST \
+            "$SONAR_HOST_URL/api/users/change_password" \
+            --data-urlencode "login=admin" --data-urlencode "previousPassword=admin" \
+            --data-urlencode "password=$NEW_PASS"
+          TOKEN=$(curl -s -f -u "admin:$NEW_PASS" -X POST "$SONAR_HOST_URL/api/user_tokens/generate" \
+            --data-urlencode "name=ci-${{ github.run_id }}" | jq -r '.token')
+          echo "::add-mask::$TOKEN"
+          echo "SONAR_TOKEN=$TOKEN" >> "$GITHUB_ENV"
+
+      - name: Build and analyse backend services
+        run: |
+          : > failed-modules.txt
+          for svc in auth-service scholarship-service content-service notification-service api-gateway discovery-service; do
+            echo "::group::$svc"
+            if (cd "backend/$svc" && chmod +x mvnw && ./mvnw -B -ntp verify \
+                  org.sonarsource.scanner.maven:sonar-maven-plugin:sonar \
+                  -DskipTests \
+                  -Dsonar.host.url="$SONAR_HOST_URL" \
+                  -Dsonar.token="$SONAR_TOKEN" \
+                  -Dsonar.projectKey="scholar-finder-$svc" \
+                  -Dsonar.projectName="Scholar-Finder $svc"); then
+              echo "$svc analysed"
+            else
+              echo "$svc" >> failed-modules.txt
+            fi
+            echo "::endgroup::"
+          done
+
+      - name: Analyse frontend
+        working-directory: frontend
+        run: |
+          npx --yes sonarqube-scanner@4 \
+            -Dsonar.host.url="$SONAR_HOST_URL" \
+            -Dsonar.token="$SONAR_TOKEN" \
+            -Dsonar.projectKey=scholar-finder-frontend \
+            -Dsonar.projectName="Scholar-Finder frontend" \
+            -Dsonar.sources=src \
+            -Dsonar.exclusions="**/*.test.*,**/node_modules/**" || echo "frontend" >> ../failed-modules.txt
+
+      - name: Wait for SonarQube to finish processing
+        run: |
+          for i in $(seq 1 60); do
+            pending=$(curl -s -u "$SONAR_TOKEN:" "$SONAR_HOST_URL/api/ce/activity?status=PENDING,IN_PROGRESS" | jq '.tasks | length')
+            echo "Background tasks still running: $pending"
+            if [ "$pending" = "0" ]; then exit 0; fi
+            sleep 5
+          done
+
+      - name: Export findings report
+        if: always()
+        run: python3 .github/scripts/sonar_report.py sonar-report
+
+      - name: Add summary to the job page
+        if: always()
+        run: |
+          if [ -f sonar-report/summary.md ]; then cat sonar-report/summary.md >> "$GITHUB_STEP_SUMMARY"; fi
+          if [ -s failed-modules.txt ]; then
+            echo "### Modules that failed to build or analyse" >> "$GITHUB_STEP_SUMMARY"
+            sed 's/^/- /' failed-modules.txt >> "$GITHUB_STEP_SUMMARY"
+          fi
+
+      - name: Upload SonarQube report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: sonarqube-report
+          path: sonar-report/
+
+      - name: Fail if any module did not build
+        run: |
+          if [ -s failed-modules.txt ]; then cat failed-modules.txt; exit 1; fi
