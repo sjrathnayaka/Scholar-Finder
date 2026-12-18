@@ -59,6 +59,7 @@ public class StudentDocument {
     @Column(name = "file_size")
     private Long fileSize;
 
+    // R4 / ISP-04: store document binaries privately in the database instead of a public URL
     @Column(name = "file_data", columnDefinition = "BYTEA")
     private byte[] fileData;
 

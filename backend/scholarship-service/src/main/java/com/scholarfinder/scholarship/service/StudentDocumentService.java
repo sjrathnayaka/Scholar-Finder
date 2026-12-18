@@ -46,6 +46,7 @@ public class StudentDocumentService {
             String documentKey,
             StudentDocumentDto request) {
         validateStudentId(studentId);
+        // R4 / ISP-04: restrict document keys to safe characters to prevent path-traversal keys
         String safeKey = requireText(documentKey, "Document id is required");
         if (!SAFE_KEY.matcher(safeKey).matches()) {
             throw new IllegalArgumentException("Document id may only contain letters, numbers, '-' and '_'");

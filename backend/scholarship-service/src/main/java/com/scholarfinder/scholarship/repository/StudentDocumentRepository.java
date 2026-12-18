@@ -7,6 +7,7 @@ import org.springframework.stereotype.Repository;
 import java.util.List;
 import java.util.Optional;
 
+// R4 / ISP-04: parameterised queries scoped by studentId to keep each student's documents isolated
 @Repository
 public interface StudentDocumentRepository extends JpaRepository<StudentDocument, Long> {
 
