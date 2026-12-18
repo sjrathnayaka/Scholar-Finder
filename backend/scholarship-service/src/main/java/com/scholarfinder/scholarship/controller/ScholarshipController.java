@@ -8,6 +8,7 @@ import com.scholarfinder.scholarship.service.ScholarshipService;
 import com.scholarfinder.scholarship.support.SafeErrors;
 import com.scholarfinder.scholarship.security.AuthorizationService;
 import com.scholarfinder.scholarship.security.AuthUser;
+import com.scholarfinder.scholarship.service.ScholarshipChangeService;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.http.ResponseEntity;
@@ -28,6 +29,9 @@ public class ScholarshipController {
     private final ScholarshipService scholarshipService;
     private final ApplicationService applicationService;
     private final AuthorizationService authorizationService;
+    private final ScholarshipChangeService scholarshipChangeService;
+
+    private static final int MAX_PAGE_SIZE = 50;
 
     /**
      * Get matched scholarships for a student.
@@ -39,6 +43,10 @@ public class ScholarshipController {
     public ResponseEntity<ApiResponse<MatchResponse>> getMatches(@RequestBody MatchRequest request) {
         // R2: a student can only request their own matches
         authorizationService.requireSelfOrAdmin(request.getStudentUserId());
+        // R6: cap result size to limit scraping and expensive queries
+        if (request.getLimit() == null || request.getLimit() > MAX_PAGE_SIZE || request.getLimit() < 1) {
+            request.setLimit(MAX_PAGE_SIZE);
+        }
         log.info("Getting scholarship matches for student: {}", request.getStudentUserId());
         
         try {
@@ -178,8 +186,8 @@ public class ScholarshipController {
     public ResponseEntity<ApiResponse<List<InstitutionApplicationDto>>> getInstitutionApplicationsByUser(
             @PathVariable Long userId) {
 
-        // R2: only the institution itself (or an admin) sees its applicants
-        authorizationService.requireSelfOrAdmin(userId);
+        // R2 + R5: only the verified institution itself (or an admin) sees its applicants
+        authorizationService.requireVerifiedInstitutionSelfOrAdmin(userId);
         log.info("Getting applications for institution user {}", userId);
 
         try {
@@ -249,11 +257,15 @@ public class ScholarshipController {
             @PathVariable Long id,
             @RequestBody Scholarship updatedData) {
 
-        authorizationService.requireAdmin();
+        AuthUser admin = authorizationService.requireAdmin();
         log.info("Updating scholarship: {}", id);
 
         try {
+            Scholarship before = scholarshipService.getScholarshipById(id).orElse(null);
+            String beforeSnapshot = scholarshipChangeService.snapshot(before);
             Scholarship updated = scholarshipService.updateScholarship(id, updatedData);
+            // R5: record old and new values of sensitive fields
+            scholarshipChangeService.recordUpdate(id, beforeSnapshot, updated, admin);
             return ResponseEntity.ok(ApiResponse.success(updated, "Scholarship updated successfully"));
         } catch (Exception e) {
             log.error("Error updating scholarship: {}", e.getMessage(), e);
@@ -269,11 +281,13 @@ public class ScholarshipController {
      */
     @DeleteMapping({"/admin/{id}", "/{id}"})
     public ResponseEntity<ApiResponse<Void>> deleteScholarship(@PathVariable Long id) {
-        authorizationService.requireAdmin();
+        AuthUser admin = authorizationService.requireAdmin();
         log.info("Deleting scholarship: {}", id);
 
         try {
+            String beforeSnapshot = scholarshipChangeService.snapshot(scholarshipService.getScholarshipById(id).orElse(null));
             scholarshipService.deleteScholarship(id);
+            scholarshipChangeService.recordDelete(id, beforeSnapshot, admin);
             return ResponseEntity.ok(ApiResponse.success(null, "Scholarship deleted successfully"));
         } catch (Exception e) {
             log.error("Error deleting scholarship: {}", e.getMessage(), e);

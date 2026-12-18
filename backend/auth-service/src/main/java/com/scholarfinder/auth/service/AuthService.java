@@ -42,6 +42,7 @@ public class AuthService {
     private static final int LOCKOUT_MINUTES = 15;
     private static final int MAX_RESET_ATTEMPTS = 5;
     private static final String GENERIC_LOGIN_ERROR = "Invalid email or password";
+    private static final String INSTITUTION_PENDING = "PENDING";
     private static final int MAX_PROFILE_PICTURE_LENGTH = 1_500_000;
     private static final SecureRandom PASSWORD_RESET_CODE_RANDOM = new SecureRandom();
 
@@ -76,6 +77,8 @@ public class AuthService {
                 .email(request.getEmail())
                 .password(passwordEncoder.encode(request.getPassword()))
                 .role(requestedRole)
+                // R5 / ISP-05: new institutions start as PENDING until an admin verifies them
+                .institutionStatus(requestedRole == Role.INSTITUTION ? INSTITUTION_PENDING : null)
                 .isActive(true)
                 .isVerified(false)
                 .verificationToken(UUID.randomUUID().toString())
@@ -393,13 +396,16 @@ public class AuthService {
     }
 
     /**
-     * Access tokens carry the user id and role so that
+     * Access tokens carry the user id, role and (for institutions) verification status so that
      * other services can authorise requests without trusting client-supplied ids (R2 / ISP-02).
      */
     private String issueAccessToken(User user) {
         java.util.Map<String, Object> claims = new java.util.HashMap<>();
         claims.put("uid", user.getId());
         claims.put("role", user.getRole().name());
+        if (user.getRole() == Role.INSTITUTION) {
+            claims.put("instStatus", user.getInstitutionStatus() == null ? INSTITUTION_PENDING : user.getInstitutionStatus());
+        }
         return jwtTokenProvider.generateToken(claims, user.getEmail());
     }
 
@@ -411,6 +417,45 @@ public class AuthService {
         } catch (java.security.NoSuchAlgorithmException e) {
             throw new IllegalStateException("SHA-256 not available", e);
         }
+    }
+
+    // ---------- R5 / ISP-05: institution verification (admin only) ----------
+
+    public java.util.List<AuthResponse.UserDto> listInstitutions(String status) {
+        java.util.List<User> users = (status == null || status.isBlank())
+                ? userRepository.findByRole(Role.INSTITUTION)
+                : userRepository.findByRoleAndInstitutionStatus(Role.INSTITUTION, status.trim().toUpperCase(Locale.ROOT));
+        return users.stream().map(this::buildUserDto).toList();
+    }
+
+    @Transactional
+    public AuthResponse.UserDto updateInstitutionStatus(Long institutionUserId, String status, String note,
+                                                        String adminEmail) {
+        String newStatus = status == null ? "" : status.trim().toUpperCase(Locale.ROOT);
+        if (!java.util.Set.of("PENDING", "VERIFIED", "REJECTED", "SUSPENDED").contains(newStatus)) {
+            throw new AuthException("Status must be PENDING, VERIFIED, REJECTED or SUSPENDED");
+        }
+        if (note == null || note.isBlank()) {
+            throw new AuthException("A reason is required for every verification decision");
+        }
+        User admin = userRepository.findByEmailIgnoreCase(adminEmail)
+                .orElseThrow(() -> new AuthException("Admin not found"));
+        User institution = userRepository.findById(institutionUserId)
+                .filter(u -> u.getRole() == Role.INSTITUTION)
+                .orElseThrow(() -> new AuthException("Institution not found"));
+
+        String previous = institution.getInstitutionStatus();
+        institution.setInstitutionStatus(newStatus);
+        institution.setInstitutionReviewedBy(admin.getId());
+        institution.setInstitutionReviewedAt(LocalDateTime.now());
+        institution.setInstitutionReviewNote(note.trim().length() > 500 ? note.trim().substring(0, 500) : note.trim());
+        userRepository.save(institution);
+        // Existing sessions are ended so the new status takes effect immediately
+        refreshTokenRepository.deleteByUser(institution);
+
+        log.info("SECURITY_AUDIT event=INSTITUTION_STATUS_CHANGED institutionId={} from={} to={} adminId={}",
+                institution.getId(), previous, newStatus, admin.getId());
+        return buildUserDto(institution);
     }
 
     private AuthResponse buildAuthResponse(User user, String accessToken, String refreshToken) {
@@ -430,6 +475,7 @@ public class AuthService {
                 .role(user.getRole())
                 .isVerified(user.getIsVerified())
                 .profilePictureUrl(user.getProfilePictureUrl())
+                .institutionStatus(user.getInstitutionStatus())
                 .build();
     }
 }

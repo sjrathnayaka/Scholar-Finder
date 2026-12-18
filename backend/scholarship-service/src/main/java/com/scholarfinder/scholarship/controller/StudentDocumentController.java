@@ -5,6 +5,7 @@ import com.scholarfinder.scholarship.dto.StudentDocumentDto;
 import com.scholarfinder.scholarship.service.StudentDocumentService;
 import com.scholarfinder.scholarship.support.SafeErrors;
 import com.scholarfinder.scholarship.security.AuthorizationService;
+import com.scholarfinder.scholarship.security.SecurityAuditLogger;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.http.ResponseEntity;
@@ -26,12 +27,14 @@ public class StudentDocumentController {
 
     private final StudentDocumentService studentDocumentService;
     private final AuthorizationService authorizationService;
+    private final SecurityAuditLogger auditLogger;
 
     @GetMapping
     public ResponseEntity<ApiResponse<List<StudentDocumentDto>>> getDocuments(
             @PathVariable Long studentId) {
         // R2 + R4: documents are released only to their owner (or an admin)
-        authorizationService.requireSelfOrAdmin(studentId);
+        var user = authorizationService.requireSelfOrAdmin(studentId);
+        auditLogger.record("DOCUMENT_LIST", user, "GET", "/api/scholarships/students/" + studentId + "/documents", "allowed");
         try {
             List<StudentDocumentDto> documents = studentDocumentService.getDocuments(studentId);
             return ResponseEntity.ok(ApiResponse.success(documents, "Student documents retrieved"));
@@ -42,18 +45,14 @@ public class StudentDocumentController {
         }
     }
 
-    @PutMapping("/{documentKey}")
+        @PutMapping("/{documentKey}")
     public ResponseEntity<ApiResponse<StudentDocumentDto>> upsertDocument(
             @PathVariable Long studentId,
             @PathVariable String documentKey,
             @RequestBody StudentDocumentDto request) {
-<<<<<<< Updated upstream
-        authorizationService.requireSelfOrAdmin(studentId);
-=======
         // R2 + R4: only the document owner (or an admin) may upload or overwrite documents
         var user = authorizationService.requireSelfOrAdmin(studentId);
         auditLogger.record("DOCUMENT_UPLOAD", user, "PUT", "/api/scholarships/students/" + studentId + "/documents", "requested");
->>>>>>> Stashed changes
         try {
             StudentDocumentDto document = studentDocumentService.upsertDocument(
                 studentId,
@@ -72,7 +71,8 @@ public class StudentDocumentController {
     public ResponseEntity<ApiResponse<Void>> deleteDocument(
             @PathVariable Long studentId,
             @PathVariable String documentKey) {
-        authorizationService.requireSelfOrAdmin(studentId);
+        var user = authorizationService.requireSelfOrAdmin(studentId);
+        auditLogger.record("DOCUMENT_DELETE", user, "DELETE", "/api/scholarships/students/" + studentId + "/documents", "requested");
         try {
             studentDocumentService.deleteDocument(studentId, documentKey);
             return ResponseEntity.ok(ApiResponse.success(null, "Student document removed"));

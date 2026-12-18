@@ -42,6 +42,8 @@ public class SecurityConfig {
                 .sessionCreationPolicy(SessionCreationPolicy.STATELESS)
                 )
                 .authorizeHttpRequests(auth -> auth
+                // R2 / ISP-02: admin functions inside the auth service
+                .requestMatchers("/api/auth/admin/**").hasRole("ADMIN")
                 // Public endpoints
                 .requestMatchers(
                         "/api/auth/**",
